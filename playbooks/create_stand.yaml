@@ -1,0 +1,56 @@
+---
+- name: Создание пользователей для ДЭ
+  hosts: de_hosts
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Проверка существования пользователей с заданными параметрами
+      user:
+        name: "{{ item.name }}"
+        comment: "{{ item.comment }}"
+        password: "{{ item.password }}"
+        shell: "{{ item.shell }}"
+        groups: "{{ item.groups }}"
+        append: yes
+        create_home: yes
+        state: present
+      loop: "{{ users }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+- name: Создание стенда для ДЭ
+  hosts: de_hosts
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Создать каталог кэша образов
+      file:
+        path: "{{ local_images_cache }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      run_once: true
+      become: no
+
+    - name: Скачать образ server
+      get_url:
+        url: "{{ cloud_image_url }}/{{ cloud_image_server }}"
+        dest: "{{ local_images_cache }}/{{ cloud_image_server }}"
+        mode: "0644"
+      delegate_to: localhost
+      run_once: true
+      become: no
+
+    - name: Создать каталог образов на целевой машине
+      file:
+        path: "{{ remote_base_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Скопировать образ server из локального кэша на машину
+      copy:
+        src: "{{ local_images_cache }}/{{ cloud_image_server }}"
+        dest: "{{ remote_base_dir }}/{{ cloud_image_server }}"
+        mode: "0644"

@@ -1,0 +1,29 @@
+---
+# Стандартные группы + vmusers и docker
+common_groups:
+  - audio
+  - camera
+  - cdrom
+  - cdwriter
+  - docker
+  - floppy
+  - fuse
+  - proc
+  - radio
+  - scanner
+  - users
+  - video
+  - vmusers
+
+# Список пользователя de-host-1
+users:
+  - name: "user1"
+    comment: "Иванов И.И."
+    password: "{{ '123' | password_hash('sha512') }}"
+    shell: "/bin/bash"
+    groups: "{{ common_groups }}"
+  - name: "user2"
+    comment: "Петров П.П."
+    password: "{{ '123' | password_hash('sha512') }}"
+    shell: "/bin/bash"
+    groups: "{{ common_groups }}"

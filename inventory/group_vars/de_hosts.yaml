@@ -1,0 +1,12 @@
+---
+cloud_image_url: "https://ftp.basealt.ru/pub/distributions/ALTLinux/p11/images/cloud/x86_64"
+cloud_image_sha: "SHA256SUMS"
+cloud_image_server: "alt-server-11.1-p11-cloud-x86_64.qcow2"
+cloud_image_workstation: "alt-workstation-11.1-p11-cloud-x86_64.qcow2"
+cloud_image_server_checksum: "sha256:b6ffa3bd52b3dbe1e8e2389cc988daffcb351e7e38918265cad58e1641e2374f"
+
+local_images_cache: "~/cache/cloud_images"
+
+remote_base_dir: "~/.local/share/libvirt/images"
+server_cloud_image: "{{ remote_base_did }}/{{ cloud_image_server}}"
+workstation_cloud_image: "{{ remote_base_did }}/{{ cloud_image_workstation}}"

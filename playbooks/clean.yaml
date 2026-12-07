@@ -1,0 +1,16 @@
+---
+- name: Отчистка машины от пользователей ДЭ
+  hosts: de_hosts
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Удалить пользователей
+      user:
+        name: "{{ item.name }}"
+        state: absent
+        remove: yes
+        force: yes
+      loop: "{{ users }}"
+      loop_control:
+        label: "{{ item.name }}"
