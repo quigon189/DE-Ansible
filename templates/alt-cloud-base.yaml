@@ -1,0 +1,5 @@
+template_name: "alt-cloud-base"
+vmid: 9000
+image_file: "alt-p11-cloud-x86_64.qcow2"
+cores: 2
+memory: 2048

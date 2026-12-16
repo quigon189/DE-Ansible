@@ -1,0 +1,5 @@
+all:
+  children:
+    de_workplaces:
+      vars:
+        ansible_user: ansible

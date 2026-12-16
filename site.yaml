@@ -1,0 +1,51 @@
+---
+- name: Формирование динамического списка рабочих мест
+  hosts: localhost
+  vars_files:
+    - secrets.yaml
+  gather_facts: false
+  tasks:
+    - name: Регистрация рабочих мест
+      add_host:
+        name: "{{ item.name }}"
+        groups: de_workplaces
+        ansible_host: "{{ item.ip }}"
+      loop: "{{ local_workplaces | default([]) }}"
+
+
+- name: Деплой ВМ
+  hosts: de_workplaces
+  gather_facts: true
+  vars:
+    proxmox_api_host: "192.168.122.10"
+    proxmox_api_user: "admin@pve"
+    proxmox_api_password: "qwerty123"
+
+  tasks:
+    - name: Синхронизовать образы
+      synchronize:
+        src: "images/"
+        dest: "/var/lib/vz/import"
+        mode: push
+        recursive: true
+        rsync_opts:
+          - "--progress"
+          - "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r"
+          - "--chown=root:root"
+      become: true
+
+    - name: Получить список шаблонов
+      find:
+        paths: "{{ playbook_dir }}/templates"
+        patterns:
+          - "*.yml"
+          - "*.yaml"
+      register: template_files
+      delegate_to: localhost
+      run_once: true
+
+    - name: Обработать шаблоны 
+      include_tasks: tasks/create_template.yaml
+      loop: "{{ template_files.files | sort(attribute='path') }}"
+      loop_control:
+        loop_var: tmpl_file
