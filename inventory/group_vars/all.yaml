@@ -1,0 +1,3 @@
+ansible_user: ansible
+
+config_dir: "{{ playbook_dir }}/config"

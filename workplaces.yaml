@@ -1,0 +1,25 @@
+---
+- import_playbook: _build_inventory.yaml
+
+- name: Настрока рабочих мест
+  hosts: workplaces
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Загрузить конфигурацию рабочих мест
+      include_vars:
+        file: "{{ config_dir }}/workplaces.yaml"
+
+    - name: Создать локальных пользователей
+      user:
+        name: "{{ item.name }}"
+        groups: "{{ item.groups }}"
+        comment: "{{ item.comment | default(omit)}}"
+        password: "{{ item.password_hash }}"
+        shell: /bin/bash
+        create_home: true
+        state: present
+      loop: "{{ users }}"
+      loop_control:
+        label: "{{ item.name }} -> {{ inventory_hostname }}"

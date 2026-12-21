@@ -1,0 +1,20 @@
+---
+- import_playbook: _build_inventory.yaml
+
+- name: Отчистка рабочих мест
+  hosts: workplaces
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Загрузить конфигурацию рабочих мест
+      include_vars:
+        file: "{{ config_dir }}/workplaces.yaml"
+
+    - name: Удаление пользователей
+      user:
+        name: "{{ item.name }}"
+        state: absent
+      loop: "{{ users }}"
+      loop_control:
+        label: "remove {{ item.name}}"

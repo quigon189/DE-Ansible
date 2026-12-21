@@ -1,0 +1,12 @@
+templates:
+  - name: "alt-cloud-router"
+    local_source: "images/alt-p11-cloud-x86_64.qcow2"
+    storage: "local"
+    ostype: "l26"
+    memory: 512
+    cores: 1
+    cloud_init:
+      user: "root"
+      password: "toor"
+      packages:
+        - frr

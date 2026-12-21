@@ -1,0 +1,20 @@
+- name: Собрать динамический inventory из config
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: Загрузить конфигурацию рабочих мест
+      include_vars:
+        file: "{{ config_dir }}/workplaces.yaml"
+
+    - name: Регистрация рабочих мест в inventory
+      add_host:
+        name: "{{ item.name }}"
+        ansible_host: "{{ item.host }}"
+        groups: "{{ item.group }}"
+        users: "{{ item.local_users }}"
+      loop: "{{ workplaces }}"
+      loop_control:
+        label: "{{ item.name }} ({{ item.host }}) -> {{ item.group }}"
+
+

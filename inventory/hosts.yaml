@@ -1,5 +1,8 @@
 all:
   children:
-    de_workplaces:
-      vars:
-        ansible_user: ansible
+    pve_clusters:
+    workplaces:
+
+  hosts:
+    localhost:
+      ansible_connection: local
