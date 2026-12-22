@@ -227,3 +227,6 @@ secrets.yaml
 
 # Образы
 images/
+
+# Конфиги
+config/

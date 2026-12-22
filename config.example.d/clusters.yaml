@@ -1,0 +1,18 @@
+clusters:
+  - name: "demo-cluster-01"
+    pve_group: "pve_clusters" # имя группы ansible из inventory
+    api_host: "10.4.9.200" # узел кластера
+    api_user: "root@pam"
+    api_password: "toor"
+    datacenter: "demo-dc"
+    storage:
+      local: "local"
+    network:
+      bridge_default: "vmbr0"
+    users:
+      - name: "student01@pve"
+        password: "123"
+        groups: ["students"]
+        comment: "Read-only / limited student user"
+        enable: true
+         

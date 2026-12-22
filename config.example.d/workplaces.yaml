@@ -1,0 +1,9 @@
+workplaces:
+  - name: "workplace-01"
+    group: "workplaces" # группа из inventory
+    host: "10.4.9.200"
+    local_users:
+      - name: "student"
+        groups: ["users"]
+        comment: "Student DE"
+        password_hash: "{{ '123' | password_hash('sha512', 'secretSalt123') }}"
