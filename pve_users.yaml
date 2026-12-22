@@ -1,0 +1,24 @@
+---
+- name: Создание пользователей PVE
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: Загрузить конфигурацию кластеров
+      include_vars:
+        file: "{{ config_dir }}/clusters.yaml"
+
+    - name: Создать пользователей PVE
+      community.proxmox.proxmox_user:
+        api_host: "{{ item.0.api_host }}"
+        api_user: "{{ item.0.api_user }}"
+        api_password: "{{ item.0.api_password }}"
+        validate_certs: false
+        name: "{{ item.1.name}}"
+        password: "{{ item.1.password}}"
+        comment: "{{ item.1.comment }}"
+        enable: "{{ item.1.enable }}"
+        state: present
+      loop: "{{ clusters | subelements('users', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.1.name }}@{{ item.0.name }}"

@@ -1,9 +1,9 @@
 clusters:
   - name: "demo-cluster-01"
     pve_group: "pve_clusters" # имя группы ansible из inventory
-    api_host: "10.4.9.200" # узел кластера
-    api_user: "root@pam"
-    api_password: "toor"
+    api_host: "192.168.122.10" # узел кластера
+    api_user: "admin@pve"
+    api_password: "qwerty123"
     datacenter: "demo-dc"
     storage:
       local: "local"
@@ -11,8 +11,10 @@ clusters:
       bridge_default: "vmbr0"
     users:
       - name: "student01@pve"
-        password: "123"
-        groups: ["students"]
+        password: "student123"
         comment: "Read-only / limited student user"
         enable: true
-         
+      - name: "student02@pve"
+        password: "student123"
+        comment: "Read-only / limited student user"
+        enable: false

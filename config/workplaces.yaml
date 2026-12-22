@@ -1,7 +1,7 @@
 workplaces:
   - name: "workplace-01"
     group: "workplaces" # группа из inventory
-    host: "10.4.9.200"
+    host: "192.168.122.10"
     local_users:
       - name: "student"
         groups: ["users"]
