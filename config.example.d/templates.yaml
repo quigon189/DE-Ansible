@@ -1,22 +1,28 @@
+# Шаблоны PVE.
+# Каждый шаблон из этого списка собирается на каждом кластере из clusters.yaml.
+# Уже существующий шаблон с таким же name пропускается (идемпотентность).
 templates:
-  - name: "alt-cloud-router"
-    vmid: 9000
-    local_source: "images/alt-p11-cloud-x86_64.qcow2"
-    storage: "local"
-    ostype: "l26"
-    memory: 512
-    cores: 1
+  - name: "alt-cloud-router" # имя ВМ/шаблона; также имя cloud-init snippet
+    vmid: 9000 # VMID шаблона; если занят другой ВМ, playbook завершится ошибкой
+    local_source: "images/alt-p11-cloud-x86_64.qcow2" # qcow2 относительно каталога playbook
+    # storage: "local" # не используется: storage диска берётся из clusters[].storage.disk
+    ostype: "l26" # тип ОС PVE; по умолчанию l26
+    memory: 512 # МБ; по умолчанию 512
+    cores: 1 # количество ядер; по умолчанию 1
     cloud_init:
-      user: "root"
-      password: "toor"
-      ipconfig0: "ip=dhcp"
-      packages:
+      user: "root" # пользователь, создаваемый cloud-init
+      password: "toor" # пароль пользователя (plain_text_passwd)
+      ipconfig0: "ip=dhcp" # сеть на время сборки; после сборки удаляется
+      packages: # запекаются в образ; во время сборки нужен доступ к репозиториям
         - frr
-      frr_daemons:
+      frr_daemons: # необязательно: демоны для /etc/frr/daemons.conf (zebra/staticd/mgmtd всегда включены)
         - bgpd
         - ospfd
-      cloud_config:
+        - ospf6d
+      cloud_config: # дополнительные поля cloud-init; write_files/runcmd объединяются со сценарием сборки
         write_files:
+          # Общая сетевая конфигурация для клонов: не привязана к MAC сборочной ВМ.
+          # Нужна, т.к. cloud-init в шаблоне отключается и в клонах не запускается.
           - path: /etc/netplan/50-cloud-init.yaml
             permissions: "0600"
             content: |
@@ -30,6 +36,34 @@ templates:
           - path: /etc/sysctl.d/99-ip-forward.conf
             content: |
               net.ipv4.ip_forward = 1
-        runcmd:
+        runcmd: # выполняются после установки пакетов, перед автоматическим poweroff
           - sysctl -p /etc/sysctl.d/99-ip-forward.conf
           - systemctl enable frr
+
+  # Пример второго шаблона — коммутатор с Open vSwitch
+  - name: "alt-cloud-switch"
+    vmid: 9001
+    local_source: "images/alt-p11-cloud-x86_64.qcow2"
+    ostype: "l26"
+    memory: 512
+    cores: 1
+    cloud_init:
+      user: "root"
+      password: "toor"
+      ipconfig0: "ip=dhcp"
+      packages:
+        - openvswitch
+      cloud_config:
+        write_files:
+          - path: /etc/netplan/50-cloud-init.yaml
+            permissions: "0600"
+            content: |
+              network:
+                version: 2
+                ethernets:
+                  en:
+                    match:
+                      name: "en*"
+                    dhcp4: true
+        runcmd:
+          - systemctl enable openvswitch

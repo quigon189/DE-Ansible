@@ -1,9 +1,12 @@
+# Рабочие места (managed nodes), подключаемые по SSH.
+# Каждая запись регистрируется в inventory в группу из поля group.
 workplaces:
-  - name: "workplace-01"
-    group: "workplaces" # группа из inventory
-    host: "10.4.9.200"
-    local_users:
+  - name: "workplace-01" # имя хоста в inventory
+    group: "workplaces" # группа ansible; используется playbook workplaces.yaml и cleanup_workplaces.yaml
+    host: "10.4.9.200" # IP/имя managed node; SSH-ключ пользователя ansible должен быть настроен
+    local_users: # локальные пользователи, создаваемые на рабочем месте
       - name: "student"
-        groups: ["users"]
+        groups: ["users"] # группы должны существовать на целевом хосте
         comment: "Student DE"
+        # Пароль передаётся хэшем. Пример генерации хэша фильтром Ansible password_hash.
         password_hash: "{{ '123' | password_hash('sha512', 'secretSalt123') }}"

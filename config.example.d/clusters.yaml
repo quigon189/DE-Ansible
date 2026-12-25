@@ -1,18 +1,23 @@
+# Список нод/кластеров Proxmox VE.
+# Каждая запись регистрируется в inventory в группу из поля group.
 clusters:
-  - name: "demo-cluster-01"
-    pve_group: "pve_clusters" # имя группы ansible из inventory
-    api_host: "10.4.9.200" # узел кластера
-    api_user: "root@pam"
-    api_password: "toor"
-    datacenter: "demo-dc"
+  - name: "demo-cluster-01" # имя ноды PVE; должно совпадать с inventory_hostname на ноде
+    group: "pve_clusters" # группа ansible; pve_templates.yaml работает с группой pve_clusters
+    api_host: "10.4.9.200" # IP/имя ноды для Proxmox API (порт 8006) и SSH
+    api_user: "root@pam" # пользователь PVE с правами управления через API
+    api_password: "toor" # пароль пользователя PVE; лучше хранить в vault
+    datacenter: "demo-dc" # информационное поле, в текущих playbook не используется
     storage:
-      local: "local"
+      local: "local" # PVE storage с content: import,snippets (и images для дисков)
+      disk: "local" # storage для импортированного диска шаблона; по умолчанию = local
+      import_dir: "/var/lib/vz/import" # каталог образов на ноде; соответствует storage.local
+      snippet_dir: "/var/lib/vz/snippets" # каталог cloud-init snippets на ноде
     network:
-      bridge_default: "vmbr0"
+      bridge_default: "vmbr0" # мост для сборки ВМ; нужен DHCP и доступ к репозиториям
+    # template_vmid_step: 100 # зарезервировано; в pve_templates.yaml не используется
     users:
-      - name: "student01@pve"
-        password: "123"
-        groups: ["students"]
+      - name: "student01@pve" # имя пользователя PVE
+        password: "123" # пароль пользователя
+        groups: ["students"] # группы PVE должны быть созданы заранее при необходимости
         comment: "Read-only / limited student user"
         enable: true
-         

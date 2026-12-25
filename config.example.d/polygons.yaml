@@ -1,17 +1,19 @@
+# Пример описания учебного полигона (заготовка конфигурации).
+# В текущих playbook этот файл пока не используется.
 polygons:
-  - name: "polygon-01"
-    student_access:
+  - name: "polygon-01" # имя полигона
+    student_access: # права, планируемые к выдаче студенту
       - "vm.start"
       - "vm.stop"
       - "vm.console"
       - "vm.migrate"
 
-    vms:
+    vms: # виртуальные машины полигона
       - name: "router-1"
-        template: "alt-cloud-router"
+        template: "alt-cloud-router" # имя шаблона из templates.yaml
         memory: 512
         cores: 1
-        network_bridges:
+        network_bridges: # мосты, подключаемые к ВМ
           - "vmbr0"
           - "vmbr1"
       - name: "router-2"
@@ -21,6 +23,6 @@ polygons:
         network_bridges:
           - "vmbr1"
 
-    bridges:
+    bridges: # дополнительные мосты полигона
       - name: "vmbr1"
         type: "bridge"
