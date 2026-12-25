@@ -9,5 +9,27 @@ templates:
     cloud_init:
       user: "root"
       password: "toor"
+      ipconfig0: "ip=dhcp"
       packages:
         - frr
+      frr_daemons:
+        - bgpd
+        - ospfd
+      cloud_config:
+        write_files:
+          - path: /etc/netplan/50-cloud-init.yaml
+            permissions: "0600"
+            content: |
+              network:
+                version: 2
+                ethernets:
+                  en:
+                    match:
+                      name: "en*"
+                    dhcp4: true
+          - path: /etc/sysctl.d/99-ip-forward.conf
+            content: |
+              net.ipv4.ip_forward = 1
+        runcmd:
+          - sysctl -p /etc/sysctl.d/99-ip-forward.conf
+          - systemctl enable frr

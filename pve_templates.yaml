@@ -1,28 +1,92 @@
 ---
 - import_playbook: _build_inventory.yaml
+  tags: always
 
-- name: Синхронизовать образы на ноды PVE
+- name: Синхронизовать образы и cloud-init на ноды PVE
   hosts: pve_clusters
   gather_facts: false
   become: true
 
   tasks:
+    - name: Загрузить конфигурацию кластеров
+      include_vars:
+        file: "{{ config_dir }}/clusters.yaml"
+
+    - name: Загрузить конфигурацию шаблонов
+      include_vars:
+        file: "{{ config_dir }}/templates.yaml"
+
+    - name: Найти параметры кластера
+      set_fact:
+        cluster: "{{ clusters | selectattr('name', 'equalto', inventory_hostname) | first }}"
+
     - name: Создать каталог импорта
       file:
-        path: /var/lib/vz/import
+        path: "{{ cluster.storage.import_dir | default('/var/lib/vz/import') }}"
+        state: directory
+        mode: "0755"
+
+    - name: Создать каталог snippets
+      file:
+        path: "{{ cluster.storage.snippet_dir | default('/var/lib/vz/snippets') }}"
         state: directory
         mode: "0755"
 
     - name: Синхронизовать образы
       synchronize:
         src: "{{ playbook_dir }}/images/"
-        dest: "/var/lib/vz/import/"
+        dest: "{{ cluster.storage.import_dir | default('/var/lib/vz/import') }}/"
         mode: push
         recursive: true
         rsync_opts:
           - "--progress"
           - "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r"
           - "--chown=root:root"
+
+    - name: Создать cloud-init user-data
+      copy:
+        dest: "{{ cluster.storage.snippet_dir | default('/var/lib/vz/snippets') }}/{{ item.name }}-user.yaml"
+        mode: "0644"
+        content: |
+          {%- set packages = item.cloud_init.packages | default([]) -%}
+          {%- set extra = item.cloud_init.cloud_config | default({}) -%}
+          {%- set script_lines = ['set -e'] -%}
+          {%- if packages | length > 0 -%}
+          {%- set _ = script_lines.extend(['apt-get update', 'apt-get install -y ' ~ (packages | join(' '))]) -%}
+          {%- endif -%}
+          {%- set frr_daemons = item.cloud_init.frr_daemons | default([]) -%}
+          {%- if frr_daemons | length > 0 -%}
+          {%- set daemon_args = frr_daemons | map('regex_replace', '$', '=yes') | join(' ') -%}
+          {%- set _ = script_lines.extend([
+            "printf '%s\\n' " ~ daemon_args ~ " > /etc/frr/daemons.conf",
+            'chmod 0644 /etc/frr/daemons.conf'
+          ]) -%}
+          {%- endif -%}
+          {%- set _ = script_lines.extend(extra.runcmd | default([]) | map('string') | list) -%}
+          {%- set _ = script_lines.extend(['touch /etc/cloud/cloud-init.disabled', 'poweroff']) -%}
+          #cloud-config
+          {{
+            {
+              'hostname': item.name,
+              'disable_root': false,
+              'ssh_pwauth': false,
+              'users': [
+                {
+                  'name': item.cloud_init.user,
+                  'plain_text_passwd': item.cloud_init.password,
+                  'lock_passwd': false,
+                  'shell': '/bin/bash'
+                }
+              ],
+              'runcmd': [script_lines | join('; ')]
+            }
+            | combine(extra, recursive=True)
+            | combine({'runcmd': [script_lines | join('; ')]})
+            | to_nice_yaml(indent=2)
+          }}
+      loop: "{{ templates }}"
+      loop_control:
+        label: "{{ item.name }}"
 
 - name: Создать шаблоны PVE
   hosts: localhost
@@ -43,6 +107,7 @@
         api_user: "{{ pair.0.api_user }}"
         api_password: "{{ pair.0.api_password }}"
         validate_certs: false
+        api_timeout: 120
         type: qemu
       loop: "{{ clusters | product(templates) | list }}"
       loop_control:
@@ -50,61 +115,176 @@
         label: "{{ pair.1.name }}@{{ pair.0.name }}"
       register: cluster_vms
 
+    - name: Проверить конфликт VMID
+      fail:
+        msg: >-
+          VMID {{ check.pair.1.vmid }} уже занят на кластере {{ check.pair.0.name }}
+          ({{ (check.proxmox_vms | selectattr('vmid', 'equalto', check.pair.1.vmid) | first).name }})
+      loop: "{{ cluster_vms.results }}"
+      loop_control:
+        loop_var: check
+        label: "{{ check.pair.1.name }}@{{ check.pair.0.name }}"
+      when:
+        - check.proxmox_vms | selectattr('name', 'equalto', check.pair.1.name) | selectattr('template') | list | length == 0
+        - check.proxmox_vms | selectattr('vmid', 'equalto', check.pair.1.vmid) | list | length > 0
+
+    - name: Инициализировать список шаблонов для сборки
+      set_fact:
+        build_targets: []
+
+    - name: Сформировать список шаблонов для сборки
+      set_fact:
+        build_targets: "{{ build_targets + [{'cluster': item.pair.0, 'template': item.pair.1}] }}"
+      loop: "{{ cluster_vms.results }}"
+      loop_control:
+        loop_var: item
+        label: "{{ item.pair.1.name }}@{{ item.pair.0.name }}"
+      when:
+        - item.proxmox_vms | selectattr('name', 'equalto', item.pair.1.name) | selectattr('template') | list | length == 0
+
     - name: Создать ВМ под шаблоны
       community.proxmox.proxmox_kvm:
-        api_host: "{{ check.pair.0.api_host }}"
-        api_user: "{{ check.pair.0.api_user }}"
-        api_password: "{{ check.pair.0.api_password }}"
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
         validate_certs: false
-        node: "{{ check.pair.0.name }}"
-        vmid: "{{ check.pair.1.vmid }}"
-        name: "{{ check.pair.1.name }}"
+        api_timeout: 120
+        node: "{{ target.cluster.name }}"
+        vmid: "{{ target.template.vmid }}"
+        name: "{{ target.template.name }}"
+        ostype: "{{ target.template.ostype | default('l26') }}"
+        memory: "{{ target.template.memory | default(512) }}"
+        cores: "{{ target.template.cores | default(1) }}"
+        scsihw: virtio-scsi-pci
+        net:
+          net0: "virtio,bridge={{ target.cluster.network.bridge_default }}"
+        ide:
+          ide2: "{{ target.cluster.storage.local }}:cloudinit,format=qcow2"
+        ipconfig:
+          ipconfig0: "{{ target.template.cloud_init.ipconfig0 }}"
+        cicustom: "user={{ target.cluster.storage.local }}:snippets/{{ target.template.name }}-user.yaml"
+        ciupgrade: false
         state: present
-      loop: "{{ cluster_vms.results }}"
+      loop: "{{ build_targets }}"
       loop_control:
-        loop_var: check
-        label: "{{ check.pair.1.name }}@{{ check.pair.0.name }}"
-      when:
-        - check.proxmox_vms | selectattr('name', 'equalto', check.pair.1.name) | selectattr('template') | list | length == 0
-        - check.proxmox_vms | selectattr('vmid', 'equalto', check.pair.1.vmid) | list | length == 0
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"
 
-    - name: Проверить созданные ВМ
-      community.proxmox.proxmox_vm_info:
-        api_host: "{{ check.pair.0.api_host }}"
-        api_user: "{{ check.pair.0.api_user }}"
-        api_password: "{{ check.pair.0.api_password }}"
+    - name: Подключить импортированный диск
+      community.proxmox.proxmox_disk:
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
         validate_certs: false
-        vmid: "{{ check.pair.1.vmid }}"
-        type: qemu
-      loop: "{{ cluster_vms.results }}"
+        api_timeout: 120
+        vmid: "{{ target.template.vmid }}"
+        disk: scsi0
+        storage: "{{ target.cluster.storage.disk | default(target.cluster.storage.local) }}"
+        import_from: "{{ target.cluster.storage.local }}:import/{{ target.template.local_source | basename }}"
+        state: present
+        timeout: 600
+      loop: "{{ build_targets }}"
       loop_control:
-        loop_var: check
-        label: "{{ check.pair.1.name }}@{{ check.pair.0.name }}"
-      register: created_vm_check
-      until: created_vm_check.proxmox_vms | length > 0
-      retries: 10
-      delay: 1
-      when:
-        - check.proxmox_vms | selectattr('name', 'equalto', check.pair.1.name) | selectattr('template') | list | length == 0
-        - check.proxmox_vms | selectattr('vmid', 'equalto', check.pair.1.vmid) | list | length == 0
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"
 
-    - name: Показать всё содержимое created_vm_check
-      ansible.builtin.debug:
-        var: created_vm_check
+    - name: Установить загрузку с импортированного диска
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
+        validate_certs: false
+        api_timeout: 120
+        node: "{{ target.cluster.name }}"
+        vmid: "{{ target.template.vmid }}"
+        name: "{{ target.template.name }}"
+        boot: "order=scsi0"
+        update: true
+        state: present
+      loop: "{{ build_targets }}"
+      loop_control:
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"
+
+    - name: Запустить ВМ для сборки
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
+        validate_certs: false
+        api_timeout: 120
+        node: "{{ target.cluster.name }}"
+        vmid: "{{ target.template.vmid }}"
+        name: "{{ target.template.name }}"
+        state: started
+      loop: "{{ build_targets }}"
+      loop_control:
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"
+
+    - name: Дождаться установки пакетов и выключения ВМ
+      community.proxmox.proxmox_vm_info:
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
+        validate_certs: false
+        api_timeout: 120
+        vmid: "{{ target.template.vmid }}"
+        type: qemu
+      loop: "{{ build_targets }}"
+      loop_control:
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"
+      register: build_wait
+      until: >-
+        build_wait.proxmox_vms | length > 0
+        and build_wait.proxmox_vms[0].status == 'stopped'
+      retries: 60
+      delay: 10
+
+    - name: Удалить cloud-init диск
+      community.proxmox.proxmox_disk:
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
+        validate_certs: false
+        api_timeout: 120
+        vmid: "{{ target.template.vmid }}"
+        disk: ide2
+        state: absent
+      loop: "{{ build_targets }}"
+      loop_control:
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"
+
+    - name: Удалить cloud-init настройки и сетевой мост
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
+        validate_certs: false
+        api_timeout: 120
+        node: "{{ target.cluster.name }}"
+        vmid: "{{ target.template.vmid }}"
+        name: "{{ target.template.name }}"
+        delete: "cicustom,ipconfig0,net0,ciupgrade"
+      loop: "{{ build_targets }}"
+      loop_control:
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"
 
     - name: Преобразовать ВМ в шаблоны
       community.proxmox.proxmox_kvm:
-        api_host: "{{ result.check.pair.0.api_host }}"
-        api_user: "{{ result.check.pair.0.api_user }}"
-        api_password: "{{ result.check.pair.0.api_password }}"
+        api_host: "{{ target.cluster.api_host }}"
+        api_user: "{{ target.cluster.api_user }}"
+        api_password: "{{ target.cluster.api_password }}"
         validate_certs: false
-        node: "{{ result.check.pair.0.name }}"
-        vmid: "{{ result.proxmox_vms[0].vmid }}"
-        name: "{{ result.check.pair.1.name }}"
+        api_timeout: 120
+        node: "{{ target.cluster.name }}"
+        vmid: "{{ target.template.vmid }}"
+        name: "{{ target.template.name }}"
         state: template
-      loop: "{{ created_vm_check.results }}"
+      loop: "{{ build_targets }}"
       loop_control:
-        loop_var: result
-        label: "{{ result.check.pair.1.name | default('?') }}@{{ result.check.pair.0.name | default('?') }}"
-      when:
-        - not (result.skipped | default(false))
+        loop_var: target
+        label: "{{ target.template.name }}@{{ target.cluster.name }}"

@@ -1,0 +1,108 @@
+---
+- import_playbook: _build_inventory.yaml
+  tags: always
+
+- name: Удалить шаблоны PVE
+  hosts: localhost
+  gather_facts: false
+  tags:
+    - cleanup
+    - templates
+
+  tasks:
+    - name: Загрузить конфигурацию кластеров
+      include_vars:
+        file: "{{ config_dir }}/clusters.yaml"
+
+    - name: Загрузить конфигурацию шаблонов
+      include_vars:
+        file: "{{ config_dir }}/templates.yaml"
+
+    - name: Получить информацию о ВМ кластеров
+      community.proxmox.proxmox_vm_info:
+        api_host: "{{ item.api_host }}"
+        api_user: "{{ item.api_user }}"
+        api_password: "{{ item.api_password }}"
+        validate_certs: false
+        api_timeout: 120
+        type: qemu
+      loop: "{{ clusters }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: cluster_vms
+
+    - name: Удалить шаблоны и их диски
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ item.0.item.api_host }}"
+        api_user: "{{ item.0.item.api_user }}"
+        api_password: "{{ item.0.item.api_password }}"
+        validate_certs: false
+        api_timeout: 120
+        node: "{{ item.1.node }}"
+        vmid: "{{ item.1.vmid }}"
+        name: "{{ item.1.name }}"
+        force: true
+        purge: true
+        destroy_unreferenced_disks: true
+        state: absent
+      loop: "{{ cluster_vms.results | subelements('proxmox_vms') }}"
+      loop_control:
+        label: "{{ item.1.name }}@{{ item.0.item.name }}"
+      when: item.1.name in (templates | map(attribute='name') | list)
+
+- name: Удалить cloud-init snippets шаблонов
+  hosts: pve_clusters
+  gather_facts: false
+  become: true
+  tags:
+    - cleanup
+    - templates
+
+  tasks:
+    - name: Загрузить конфигурацию кластеров
+      include_vars:
+        file: "{{ config_dir }}/clusters.yaml"
+
+    - name: Загрузить конфигурацию шаблонов
+      include_vars:
+        file: "{{ config_dir }}/templates.yaml"
+
+    - name: Найти параметры кластера
+      set_fact:
+        cluster: "{{ clusters | selectattr('name', 'equalto', inventory_hostname) | first }}"
+
+    - name: Удалить cloud-init snippets
+      file:
+        path: "{{ cluster.storage.snippet_dir | default('/var/lib/vz/snippets') }}/{{ item.name }}-user.yaml"
+        state: absent
+      loop: "{{ templates }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+- name: Удалить образы с нод PVE
+  hosts: pve_clusters
+  gather_facts: false
+  become: true
+  tags:
+    - images
+
+  tasks:
+    - name: Загрузить конфигурацию кластеров
+      include_vars:
+        file: "{{ config_dir }}/clusters.yaml"
+
+    - name: Загрузить конфигурацию шаблонов
+      include_vars:
+        file: "{{ config_dir }}/templates.yaml"
+
+    - name: Найти параметры кластера
+      set_fact:
+        cluster: "{{ clusters | selectattr('name', 'equalto', inventory_hostname) | first }}"
+
+    - name: Удалить синхронизированные образы
+      file:
+        path: "{{ cluster.storage.import_dir | default('/var/lib/vz/import') }}/{{ item | basename }}"
+        state: absent
+      loop: "{{ templates | map(attribute='local_source') | unique | list }}"
+      loop_control:
+        label: "{{ item | basename }}"
