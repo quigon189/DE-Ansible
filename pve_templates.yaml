@@ -23,3 +23,88 @@
           - "--progress"
           - "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r"
           - "--chown=root:root"
+
+- name: Создать шаблоны PVE
+  hosts: localhost
+  gather_facts: false
+
+  tasks:
+    - name: Загрузить конфигурацию кластеров
+      include_vars:
+        file: "{{ config_dir }}/clusters.yaml"
+
+    - name: Загрузить конфигурацию шаблонов
+      include_vars:
+        file: "{{ config_dir }}/templates.yaml"
+
+    - name: Получить информацию о ВМ кластеров
+      community.proxmox.proxmox_vm_info:
+        api_host: "{{ pair.0.api_host }}"
+        api_user: "{{ pair.0.api_user }}"
+        api_password: "{{ pair.0.api_password }}"
+        validate_certs: false
+        type: qemu
+      loop: "{{ clusters | product(templates) | list }}"
+      loop_control:
+        loop_var: pair
+        label: "{{ pair.1.name }}@{{ pair.0.name }}"
+      register: cluster_vms
+
+    - name: Создать ВМ под шаблоны
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ check.pair.0.api_host }}"
+        api_user: "{{ check.pair.0.api_user }}"
+        api_password: "{{ check.pair.0.api_password }}"
+        validate_certs: false
+        node: "{{ check.pair.0.name }}"
+        vmid: "{{ check.pair.1.vmid }}"
+        name: "{{ check.pair.1.name }}"
+        state: present
+      loop: "{{ cluster_vms.results }}"
+      loop_control:
+        loop_var: check
+        label: "{{ check.pair.1.name }}@{{ check.pair.0.name }}"
+      when:
+        - check.proxmox_vms | selectattr('name', 'equalto', check.pair.1.name) | selectattr('template') | list | length == 0
+        - check.proxmox_vms | selectattr('vmid', 'equalto', check.pair.1.vmid) | list | length == 0
+
+    - name: Проверить созданные ВМ
+      community.proxmox.proxmox_vm_info:
+        api_host: "{{ check.pair.0.api_host }}"
+        api_user: "{{ check.pair.0.api_user }}"
+        api_password: "{{ check.pair.0.api_password }}"
+        validate_certs: false
+        vmid: "{{ check.pair.1.vmid }}"
+        type: qemu
+      loop: "{{ cluster_vms.results }}"
+      loop_control:
+        loop_var: check
+        label: "{{ check.pair.1.name }}@{{ check.pair.0.name }}"
+      register: created_vm_check
+      until: created_vm_check.proxmox_vms | length > 0
+      retries: 10
+      delay: 1
+      when:
+        - check.proxmox_vms | selectattr('name', 'equalto', check.pair.1.name) | selectattr('template') | list | length == 0
+        - check.proxmox_vms | selectattr('vmid', 'equalto', check.pair.1.vmid) | list | length == 0
+
+    - name: Показать всё содержимое created_vm_check
+      ansible.builtin.debug:
+        var: created_vm_check
+
+    - name: Преобразовать ВМ в шаблоны
+      community.proxmox.proxmox_kvm:
+        api_host: "{{ result.check.pair.0.api_host }}"
+        api_user: "{{ result.check.pair.0.api_user }}"
+        api_password: "{{ result.check.pair.0.api_password }}"
+        validate_certs: false
+        node: "{{ result.check.pair.0.name }}"
+        vmid: "{{ result.proxmox_vms[0].vmid }}"
+        name: "{{ result.check.pair.1.name }}"
+        state: template
+      loop: "{{ created_vm_check.results }}"
+      loop_control:
+        loop_var: result
+        label: "{{ result.check.pair.1.name | default('?') }}@{{ result.check.pair.0.name | default('?') }}"
+      when:
+        - not (result.skipped | default(false))
