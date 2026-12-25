@@ -7,6 +7,10 @@
       include_vars:
         file: "{{ config_dir }}/workplaces.yaml"
 
+    - name: Загрузить конфигурацию кластеров
+      include_vars:
+        file: "{{ config_dir }}/clusters.yaml"
+
     - name: Регистрация рабочих мест в inventory
       add_host:
         name: "{{ item.name }}"
@@ -17,4 +21,11 @@
       loop_control:
         label: "{{ item.name }} ({{ item.host }}) -> {{ item.group }}"
 
-
+    - name: Регистрация кластеров в inventory
+      add_host:
+        name: "{{ item.name }}"
+        ansible_host: "{{ item.api_host }}"
+        groups: "{{ item.group }}"
+      loop: "{{ clusters }}"
+      loop_control:
+        label: "{{ item.name }} ({{ item.api_host }}) -> {{ item.group }}"

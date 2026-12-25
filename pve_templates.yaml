@@ -1,0 +1,25 @@
+---
+- import_playbook: _build_inventory.yaml
+
+- name: Синхронизовать образы на ноды PVE
+  hosts: pve_clusters
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Создать каталог импорта
+      file:
+        path: /var/lib/vz/import
+        state: directory
+        mode: "0755"
+
+    - name: Синхронизовать образы
+      synchronize:
+        src: "{{ playbook_dir }}/images/"
+        dest: "/var/lib/vz/import/"
+        mode: push
+        recursive: true
+        rsync_opts:
+          - "--progress"
+          - "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r"
+          - "--chown=root:root"
